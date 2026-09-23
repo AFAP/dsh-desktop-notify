@@ -1,0 +1,29 @@
+# 密钥与环境
+.env
+.env.*
+*.pem
+*.key
+.credentials.yaml
+
+# 构建产物与日志
+dist/
+build/
+*.exe
+*.spec.bak
+*.log
+
+# 语言缓存
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+.pnpm-store/
+
+# 编辑器 / 系统
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# 临时自检脚本（开发期用，不入库）
+.tmp-*
