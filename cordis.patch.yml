@@ -1,0 +1,10 @@
+# dsh-desktop-notify bundle patch: adds the desktop-notify plugin row to the web
+# profile composition. Applied as a bundle layer (dsh.bundle.patch) after
+# dsh-base and dsh-web-app, so the row lands beside the other dsh.client rows.
+#
+# The plugin is client-only: its browser half is served at
+# /plugins/dsh-desktop-notify/client.js and needs no host service, so the row
+# carries no inject list and no config.
+- insert:
+    - id: desktop-notify
+      name: dsh-desktop-notify
