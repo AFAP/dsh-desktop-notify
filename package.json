@@ -1,7 +1,7 @@
 {
   "name": "dsh-desktop-notify",
-  "version": "0.1.0",
-  "description": "Desktop notifications for the DeepSeek Harness web GUI: a system-level toast (via the browser Notification API) whenever the harness needs a human — tool approval, a question or plan review, or a finished turn.",
+  "version": "0.2.0",
+  "description": "Desktop notifications for the DeepSeek Harness web GUI: a system-level toast (via the browser Notification API) whenever the harness needs a human — tool approval, a question or plan review, or a finished turn. Its switches live in a sidebar panel beside the other global panels, not in Settings.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -18,8 +18,10 @@
       "inject": [
         "@deepseek-ai/dsh-api-session-controller",
         "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout",
         "@deepseek-ai/dsh-client-ui-session",
-        "@deepseek-ai/dsh-client-ui-settings-general"
+        "@deepseek-ai/dsh-client-ui-session-status",
+        "@deepseek-ai/dsh-client-ui-sidebar"
       ]
     }
   },

@@ -44,7 +44,7 @@ The important part: **read-only observation, no takeover**. The official approva
 - ✅ **Blur flush**: stays quiet while you are looking at the GUI, then flushes the suppressed notification once you switch away
 - ✅ **Subagent noise control**: completion is announced only for sessions you track in the host list; a subagent going idle never pings you
 - ✅ **Dedupe and self-cleanup**: one notification per request, and it closes itself once you answer in the UI
-- ✅ **Zero sidebar cost**: one section in Settings, nothing added to the sidebar
+- ✅ **Sidebar entry, not a Settings page**: a bell icon in the top-left icon row (under New session, beside Plugins and the other global panels) opens the notification page
 - ✅ **Four switches, persisted locally**: stored in browser `localStorage`, never uploaded
 - ✅ **Zero dependencies**: no host service, no external npm package, no session-log reads, no HTTP route
 
@@ -73,7 +73,7 @@ dsh plugin --profile web add github:AFAP/dsh-desktop-notify
 
 A **page refresh is enough — no `dsh web` restart**. Then:
 
-1. Open Settings → **Notifications** in the left nav
+1. Click the bell icon in the top-left sidebar icon row (**Notifications**) to open the notification page
 2. Press **Grant** and allow notifications in the browser prompt
 3. Press **Send a test notification** to confirm the channel
 
@@ -97,7 +97,7 @@ dsh plugin --profile web add link:D:\path\to\dsh-desktop-notify
 
 ### Verify it loaded
 
-The Settings nav gains a **Notifications** section (after General, before Models); the sidebar gains nothing.
+A bell icon appears at the end of the **top-left sidebar icon row** (the row under New session, beside Plugins and Automation tasks), with the tooltip "Notifications"; clicking it opens the notification page. The Settings nav no longer carries a section for this plugin.
 
 ## 5. Usage
 
@@ -121,7 +121,7 @@ The Settings nav gains a **Notifications** section (after General, before Models
 
 ### 5.4 Pending count
 
-The settings section carries one status line: `● N request(s) are waiting on you` while authorizations or questions are pending, and "Nothing is waiting on you right now" otherwise. That is the only place you need to check (no sidebar real estate).
+The notification page carries one status line: `● N request(s) are waiting on you` while authorizations or questions are pending, and "Nothing is waiting on you right now" otherwise. The bell icon itself carries no badge — open the page when you want the count.
 
 ## 6. Settings
 
@@ -140,10 +140,10 @@ All four are booleans, stored in the browser's `localStorage` under `dsh-desktop
 
 | Symptom | Where to look |
 |---|---|
-| No notification at all | Settings → Notifications shows the permission state: `Not granted` → press Grant; `Blocked by the browser` → set Notifications to Allow in the address-bar site settings and reload |
+| No notification at all | Click the sidebar bell and read the permission state on the notification page: `Not granted` → press Grant; `Blocked by the browser` → set Notifications to Allow in the address-bar site settings and reload |
 | Permission is fine, still nothing | Windows Focus Assist / Do Not Disturb swallows toasts — allow browser notifications in the system settings; also check whether "Send a test notification" works |
 | Pending work, but no toast | The default "only when DSH is not in the foreground" deliberately suppresses it while you watch; switch away to trigger the flush, or turn that switch off |
-| The Settings nav has no Notifications section | The plugin did not load: check `dsh plugin --profile web list` and reload the page (`Ctrl+Shift+R`) |
+| The sidebar has no bell icon | The plugin did not load: check `dsh plugin --profile web list` and reload the page (`Ctrl+Shift+R`); a console line `uiSession.sessionStatus is unavailable` means the DSH version does not match this plugin (see section 11) |
 | "Unsupported here" is shown | The page is not a secure context (not `https`, `127.0.0.1` or `localhost`), so the browser exposes no Notification API |
 | Too noisy | Turn off `completion` and/or `question`, or keep foreground-only notifications on |
 | Clicking the toast does not jump to a card | That card belongs to **another session**: switch to it in the session list, then click the notification |
@@ -166,8 +166,8 @@ A: Yes — turn off the completion switch; the three switches are independent.
 **Q: Why not a native OS toast (a PowerShell helper, say)?**
 A: This version uses the browser Notification API only: it also renders as a real Windows toast, it can focus the window and scroll to the card when clicked, and it needs no external process per notification. A host-side helper can neither reliably bring the browser forward nor avoid spawning a process each time.
 
-**Q: Why is there no sidebar entry?**
-A: This plugin carries attention state only, with no permanent action of its own. One settings section plus the pending count is enough, and the sidebar keeps its space.
+**Q: Why a bell icon instead of a permanent button or a badge?**
+A: This plugin carries attention state only, with no permanent action of its own. The bell is one cell in the global panel icon row; the page behind it holds the settings (permission, the four switches, the pending count, the test button), so it costs no extra sidebar space and adds no badge noise.
 
 **Q: Does it notify when the tab is closed?**
 A: No. Notifications come from the page; with no page there is also no UI able to answer, so the request fails closed.
@@ -185,7 +185,7 @@ A: No. It registers no approval answerer and only observes the official state so
 | File | Responsibility |
 |---|---|
 | `lib/index.js` | Host half: **deliberately inert** (an empty `apply`), so the plugin row loads cleanly; it provides no service and needs no config |
-| `lib/client.js` | Browser half: registers locale dictionaries, subscribes to the state source, raises notifications, contributes the settings section |
+| `lib/client.js` | Browser half: registers locale dictionaries, subscribes to the state source, raises notifications, contributes the sidebar bell and its page |
 | `cordis.patch.yml` | Bundle patch: inserts the `desktop-notify` row into the web profile composition (no inject, no config) |
 
 ### 10.2 Why not hook the `approval/request` waterfall
@@ -205,9 +205,18 @@ ctx.uiSession.sessionStatus   // HostObservable: { getSnapshot, subscribe }
 - reading state is **ordering-free** and outside the answering path, which is what makes the zero-intrusion claim true;
 - decoupling from the waterfall is also what makes foreground suppression and blur-time flushing possible at all.
 
+`uiSession.sessionStatus` is a **sub-service** (provided by `@deepseek-ai/dsh-client-ui-session-status` under the Cordis service name `uiSession.sessionStatus`), so the plugin's `inject` list must spell out `uiSession.sessionStatus`: injecting `uiSession` alone waits for the parent only, the member can still be `undefined`, and the plugin goes silently mute. Likewise `getSnapshot()` must return a **stable reference** — a getter that builds a fresh value on every call makes `useSyncExternalStore` believe the store changed on every render and spin until React error #185.
+
 ### 10.4 UI seat
 
-The plugin contributes a settings page through `settings.section` (`order: 5` — after General, before Models, because this is a plain preference rather than a plugin administration page). The sidebar gains no button.
+Two registrations, neither needing host involvement:
+
+| Slot | Content |
+|---|---|
+| `sidebar.panellist` | One cell in the sidebar icon row: `id: desktop-notify`, `order: 30`, localized `label`, and an inline SVG bell that follows `currentColor` and the size the sidebar asks for |
+| `main` (`key: desktop-notify`) | The notification page selected by that icon: permission state, the four switches, the pending count, the test button, and "Back to conversation" (`ctx.layout.selectPanel(null)`) |
+
+No `settings.section` contribution any more — the Settings nav carries no section for this plugin.
 
 ### 10.5 Build and release
 
@@ -216,20 +225,24 @@ There is no build step (a pure JS classic-script bundle), so **no GitHub Actions
 ### 10.6 Local preview and self-checks
 
 - Manual: after a `link:` install, reload the page, use "Send a test notification" and trigger one real authorization request.
-- Theme self-check: render the section with the real DSW theme tokens in light and dark, confirming the surfaces are opaque and legible (this plugin uses no translucent overlay token).
+- Theme self-check: render the page with the real DSW theme tokens in light and dark, confirming the surfaces are opaque and legible (this plugin uses no translucent overlay token).
 
 ## 11. Compatibility
 
-Requires DeepSeek Harness **0.1.7-alpha.1 or newer**. The contracts it relies on:
+Verified on DeepSeek Harness **0.2.3-alpha.2**. The contracts it relies on:
 
 | Contract | Used for |
 |---|---|
-| `ctx.uiSession.sessionStatus` (`HostObservable`) | Pending requests and running state |
+| `ctx.uiSession.sessionStatus` (`HostObservable`; inject `uiSession.sessionStatus`) | Pending requests and running state |
 | `pendingInteraction.kind`: `approval` / `question` / `plan-review` | The three notification classes |
-| `settings.section` slot | The settings page seat |
-| Theme tokens `--dsw-alias-bg-layer-2` / `--dsw-alias-bg-skeleton` and friends | Section styling |
+| `sidebar.panellist` slot (`id` / `order` / `label`) | The sidebar icon-row cell |
+| `main` slot (`key`) | The page that icon selects |
+| `ctx.layout.selectPanel(null)` | "Back to conversation" |
+| Theme tokens `--dsw-alias-bg-layer-2` / `--dsw-alias-bg-skeleton` and friends | Page styling |
 
 Browser half only (`dsh.client.platform = web`): no host dependency, no external npm dependency.
+
+> **0.1.x → 0.2.0 migration**: the entry moved from Settings → Notifications to the sidebar icon row; the configuration keys (`localStorage: dsh-desktop-notify:settings`) and the notification behavior are unchanged. `inject` gained `uiSession.sessionStatus` (sub-service) and `layout`, and `dsh.client.inject` gained the matching package edges. The 0.1.x build shows a blank settings page and never notifies once DSH splits the status table into a sub-service.
 
 ## 12. Related resources
 

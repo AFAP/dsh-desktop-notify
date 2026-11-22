@@ -44,7 +44,7 @@ DeepSeek Harness 在三种时刻**必须等你动手**：工具越权需要授�
 - ✅ **失焦补发**：你正盯着界面时不打扰；一旦你切走（窗口失焦），会把刚才压下的那条补发出来
 - ✅ **子代理降噪**：完成提醒只针对宿主会话列表里你跟踪的会话，子代理跑完不弹
 - ✅ **去重与自清理**：同一请求只通知一次；你在界面上回答后，对应通知自动关闭
-- ✅ **不占侧边栏**：只在「设置」里新增一节，侧边栏零占用
+- ✅ **入口在侧栏**：左上角图标区（「新会话」下方、与「插件」等全局页并列）一个铃铛图标，点开就是通知设置页；不再占用「设置」导航
 - ✅ **四项开关 + 本地持久化**：存浏览器 `localStorage`，不上传任何数据
 - ✅ **零依赖**：无宿主服务、无外部 npm 依赖、不读取会话日志、不注册任何 HTTP 路由
 
@@ -60,7 +60,7 @@ dsh-desktop-notify/
 ├── cordis.patch.yml       # bundle 补丁：把插件行插入 web profile 组合
 └── lib/
     ├── index.js           # 宿主半部：刻意惰性的空实现（见第 10 节）
-    └── client.js          # 浏览器半部：状态观测 + 通知 + 设置页
+    └── client.js          # 浏览器半部：状态观测 + 通知 + 侧栏铃铛与通知页
 ```
 
 无构建步骤：浏览器半部就是 `window.__ModuleLoader__.load()` 形式的 classic script，由宿主按请求直接提供。
@@ -73,7 +73,7 @@ dsh plugin --profile web add github:AFAP/dsh-desktop-notify
 
 装完**刷新页面即可生效，不需要重启 `dsh web`**。然后：
 
-1. 打开「设置」→ 左侧「桌面通知」
+1. 点左上角侧栏图标区的铃铛图标（「桌面通知」），打开通知页
 2. 点「开启权限」，在浏览器弹窗里允许通知
 3. 点「发送测试通知」验证通道
 
@@ -97,7 +97,7 @@ dsh plugin --profile web add link:D:\path\to\dsh-desktop-notify
 
 ### 验证是否加载成功
 
-设置面板左侧出现「桌面通知」一节（排在「通用」之后、「模型」之前）；侧边栏**不新增任何按钮**。
+侧栏左上角的图标区（「新会话」下方那排图标，与「插件」「自动化任务」并列）末尾出现一个**铃铛图标**，悬停提示「桌面通知」，点它进入通知页；「设置」导航里不再有这一节。
 
 ## 5. 使用说明
 
@@ -121,7 +121,7 @@ dsh plugin --profile web add link:D:\path\to\dsh-desktop-notify
 
 ### 5.4 待处理计数
 
-设置页里有一行状态：有待处理的授权 / 提问时显示 `● 当前有 N 个请求在等你处理`；没有时显示"当前没有等待你操作的请求"。这是**唯一需要主动查看**的地方（侧边栏不占位）。
+设置页里有一行状态：有待处理的授权 / 提问时显示 `● 当前有 N 个请求在等你处理`；没有时显示"当前没有等待你操作的请求"。铃铛图标本身不显示角标，需要看计数时点开通知页即可。
 
 ## 6. 配置项
 
@@ -140,10 +140,10 @@ dsh plugin --profile web add link:D:\path\to\dsh-desktop-notify
 
 | 现象 | 排查方向 |
 |---|---|
-| 完全收不到通知 | 设置 → 桌面通知里看权限状态：`未授权` 就点「开启权限」；`已被浏览器拒绝` 需在地址栏左侧站点设置把「通知」改为允许后刷新 |
+| 完全收不到通知 | 点侧栏铃铛图标进通知页看权限状态：`未授权` 就点「开启权限」；`已被浏览器拒绝` 需在地址栏左侧站点设置把「通知」改为允许后刷新 |
 | 权限正常但仍无通知 | 系统「专注助手 / 勿扰模式」会拦截 toast，在系统设置里放行浏览器通知；也确认「发送测试通知」是否有效 |
 | 界面里明明有待处理却不弹 | 默认「仅在 DSH 不在前台时提醒」：你正看着界面时被有意抑制；切走窗口即会补发，或关掉该开关 |
-| 设置里找不到「桌面通知」一节 | 插件未加载：确认 `dsh plugin --profile web list` 里有它，并刷新页面（`Ctrl+Shift+R`） |
+| 侧栏没有铃铛图标 | 插件未加载：确认 `dsh plugin --profile web list` 里有它，并刷新页面（`Ctrl+Shift+R`）；控制台如有 `uiSession.sessionStatus is unavailable`，说明 DSH 版本与该插件不匹配（见第 11 节） |
 | 提示「当前环境不支持」 | 页面不是安全上下文（非 `https` / 非 `127.0.0.1` / `localhost`），浏览器不提供 Notification API |
 | 提醒太吵 | 按需关掉 `completion`（任务完成）或 `question`，或保持「仅前台之外提醒」 |
 | 点了通知没跳到卡片 | 该卡片属于**另一个会话**：先在会话列表切到对应会话，再点通知 |
@@ -161,13 +161,13 @@ dsh plugin --profile web add link:D:\path\to\dsh-desktop-notify
 ## 9. FAQ
 
 **Q：能不能只提醒授权，不要"任务完成"？**
-A：可以，设置里关掉「任务完成时」即可；三项开关互相独立。
+A：可以，通知页里关掉「任务完成时」即可；三项开关互相独立。
 
 **Q：能不能不用浏览器通知，走系统原生 toast（如 PowerShell）？**
 A：当前版本只走浏览器 Notification API —— 它同样在 Windows 上显示为系统 toast，且点通知能把窗口拉到前台、自动滚到卡片；宿主端方案无法可靠地把浏览器窗口带到前台，且需要每次启动一个外部进程。
 
-**Q：为什么侧边栏没有入口？**
-A：本插件只承载"注意力状态"，没有常驻操作。设置里一节 + 待处理计数已经够用，不占侧边栏空间。
+**Q：为什么侧栏图标是铃铛，而不是常驻按钮或角标？**
+A：本插件只承载"注意力状态"，没有常驻操作；铃铛是那排全局页图标里的一格，点开才是设置页（权限、四个开关、待处理计数、测试按钮），不额外占用侧栏空间、也不加角标打扰。
 
 **Q：标签页关了还会提醒吗？**
 A：不会。通知由页面发出，页面关掉时也没有 UI 能回答授权，请求会以拒绝方式关闭。
@@ -185,7 +185,7 @@ A：不会。插件不注册审批应答者，只观测官方状态源，官方�
 | 文件 | 职责 |
 |---|---|
 | `lib/index.js` | 宿主半部：**刻意惰性**（只导出空的 `apply`），让插件行能被 cordis 正常加载；不提供服务、不需要配置 |
-| `lib/client.js` | 浏览器半部：注册语言字典、订阅状态源、弹通知、贡献设置页 |
+| `lib/client.js` | 浏览器半部：注册语言字典、订阅状态源、弹通知、贡献侧栏铃铛图标与通知页 |
 | `cordis.patch.yml` | bundle 补丁：把 `desktop-notify` 行插入 web profile 组合（无 inject、无 config） |
 
 ### 10.2 为什么不挂 `approval/request` 瀑布
@@ -201,13 +201,22 @@ ctx.uiSession.sessionStatus   // HostObservable: { getSnapshot, subscribe }
   └─ Map<SessionId, { running, pendingInteraction, completionUnread }>
 ```
 
+`uiSession.sessionStatus` 是**子服务**（由 `@deepseek-ai/dsh-client-ui-session-status` 以 Cordis 服务名 `uiSession.sessionStatus` 提供），所以插件的 `inject` 列表里必须写全 `uiSession.sessionStatus`：只注入 `uiSession` 只等到父服务，属性仍可能是 `undefined`，插件会静默变哑。同理 `getSnapshot()` 必须返回**稳定引用**，否则 `useSyncExternalStore` 会认为每次渲染都变了而陷入死循环（React #185）。
+
 - `pendingInteraction.kind` 直接区分 `approval` / `question` / `plan-review`，并带 `toolName` / `reason` / `questions`，三类事件一次覆盖；
 - 读状态**与监听器顺序无关**、不参与回答链路，因此做到零侵入；
 - 与瀑布解耦后，"前台抑制 + 失焦补发" 这类策略才有地方落地。
 
 ### 10.4 界面席位
 
-通过 `settings.section` 贡献一个设置页（`order: 5`，排在「通用」之后、「模型」之前 —— 它是普通偏好，不是插件管理页）。侧边栏不新增任何按钮。
+两处注册，都不需要宿主参与：
+
+| 插槽 | 内容 |
+|---|---|
+| `sidebar.panellist` | 侧栏图标区的一格：`id: desktop-notify`、`order: 30`、`label` 走语言字典，图标是内联 SVG 铃铛（跟随 `currentColor` 与侧栏给的尺寸） |
+| `main`（`key: desktop-notify`） | 点铃铛后中栏显示的通知页：权限状态、四个开关、待处理计数、测试按钮、「返回会话」（`ctx.layout.selectPanel(null)`） |
+
+不再贡献 `settings.section`：设置导航里已经没有这一节。
 
 ### 10.5 构建与发布
 
@@ -220,16 +229,20 @@ ctx.uiSession.sessionStatus   // HostObservable: { getSnapshot, subscribe }
 
 ## 11. 兼容性
 
-需要 DeepSeek Harness **0.1.7-alpha.1 或更高**。插件依赖的契约：
+在 DeepSeek Harness **0.2.3-alpha.2** 上验证。插件依赖的契约：
 
 | 契约 | 用途 |
 |---|---|
-| `ctx.uiSession.sessionStatus`（`HostObservable`） | 待处理请求与运行状态 |
+| `ctx.uiSession.sessionStatus`（`HostObservable`，需按 `uiSession.sessionStatus` 注入） | 待处理请求与运行状态 |
 | `pendingInteraction.kind`：`approval` / `question` / `plan-review` | 区分三类提醒 |
-| `settings.section` 插槽 | 设置页席位 |
-| 主题令牌 `--dsw-alias-bg-layer-2` / `--dsw-alias-bg-skeleton` 等 | 设置页样式 |
+| `sidebar.panellist` 插槽（`id` / `order` / `label`） | 侧栏图标区的一格 |
+| `main` 插槽（`key`） | 该图标选中的通知页 |
+| `ctx.layout.selectPanel(null)` | 页内「返回会话」 |
+| 主题令牌 `--dsw-alias-bg-layer-2` / `--dsw-alias-bg-skeleton` 等 | 通知页样式 |
 
 仅浏览器端（`dsh.client.platform = web`）：无宿主依赖、无外部 npm 依赖。
+
+> **0.1.x → 0.2.0 迁移**：入口从「设置 → 桌面通知」搬到侧栏图标区，配置键（`localStorage: dsh-desktop-notify:settings`）与通知行为不变；`inject` 增加了 `uiSession.sessionStatus`（子服务）与 `layout`，`dsh.client.inject` 增加了对应的包边。旧版本在 DSH 把状态表拆成子服务后会出现"设置页空白 + 完全不弹通知"。
 
 ## 12. 相关文档
 
