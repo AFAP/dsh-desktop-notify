@@ -76,6 +76,7 @@ A **page refresh is enough — no `dsh web` restart**. Then:
 1. Click the bell icon in the top-left sidebar icon row (**Notifications**) to open the notification page
 2. Press **Grant** and allow notifications in the browser prompt
 3. Press **Send a test notification** to confirm the channel
+4. (Optional) To buzz a phone/watch as well: install the **ntfy** app on the phone, subscribe to a topic, then fill **Server + Topic** into the page's *Phone / watch alerts* card and press **Send a test push**
 
 Upgrade:
 
@@ -125,7 +126,9 @@ The notification page carries one status line: `● N request(s) are waiting on 
 
 ## 6. Settings
 
-All four are booleans, stored in the browser's `localStorage` under `dsh-desktop-notify:settings` (per browser, never uploaded).
+Stored in the browser's `localStorage` under `dsh-desktop-notify:settings` (per browser, never uploaded). Booleans and strings are validated separately on read, so a corrupted or older value falls back to its default.
+
+### 6.1 Local alerts
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -133,6 +136,19 @@ All four are booleans, stored in the browser's `localStorage` under `dsh-desktop
 | `question` | `true` | Notify when you must answer a question or confirm a plan |
 | `completion` | `true` | Notify when a turn finishes (session idle); **tracked host-list sessions only** |
 | `backgroundOnly` | `true` | Only notify while DSH is not in the foreground; **turning it off notifies even while you watch** |
+
+### 6.2 Phone / watch channel (optional)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `remoteServer` | `https://ntfy.sh` | ntfy server; point it at a self-hosted one if you like; blank uses the default |
+| `remoteTopic` | empty | Topic to publish to; **empty disables the channel**. The topic is a secret — keep it private |
+| `remoteApproval` | `true` | Push authorization requests (priority 5, may cut through DND) |
+| `remoteQuestion` | `true` | Push questions / plan reviews (priority 4) |
+| `remoteCompletion` | `true` | Push finished turns (priority 3) — turn this off if it is too chatty |
+| `remotePlain` | `false` | Leave the session title out of the pushed body |
+
+Pushes use ntfy's JSON publish endpoint (`POST <server>/` with `{topic,title,message,priority,tags}`) straight from the page: no host process, no Node, no extra package. The remote channel **keeps working when the browser denies notifications** (the two are independent), and `backgroundOnly` governs both — quiet while you watch, flushed when the window loses focus.
 
 > Notification permission is not a plugin setting: the browser owns it per site. After a block, re-allow it in the site settings from the address bar (see section 7).
 
@@ -148,12 +164,15 @@ All four are booleans, stored in the browser's `localStorage` under `dsh-desktop
 | Too noisy | Turn off `completion` and/or `question`, or keep foreground-only notifications on |
 | Clicking the toast does not jump to a card | That card belongs to **another session**: switch to it in the session list, then click the notification |
 | A subagent finishing shows "Turn finished" | Should not happen: completion is filtered by host-list membership — please open an issue with a screenshot if it reproduces |
+| The phone gets no push | Read the page's status line first — a failure records the HTTP status. Then on the phone: does the app list the topic's messages (network OK)? Is **Instant delivery** on (without it the app relies on FCM, which phones without Google services never receive)? Is the app exempt from background limits? |
+| The phone buzzes, the watch does not | The watch mirrors phone notifications: allow ntfy under Galaxy Wearable → Notifications → App notifications. Also, **Wear OS suppresses watch alerts while the phone is in use / the screen is on** — lock the phone and retest |
 
 ## 8. Security and compliance (read this)
 
-- **No reads, no writes, no requests**: the host half (`lib/index.js`) is a deliberately inert no-op — no route, no session-log access, no network call; the browser half only reads the state the harness already pushed to the page.
+- **No reads, no writes, no requests of its own**: the host half (`lib/index.js`) is a deliberately inert no-op — no route, no session-log access, no network call; the browser half only reads the state the harness already pushed to the page.
 - **The only permission is browser notifications**: revocable at any time in the site settings; once revoked the plugin silently stops, without errors and without affecting DSH.
 - **Notification bodies can appear on the lock screen / in the notification center**: they carry the tool name, the request reason and the session title. **Keep this in mind while screen sharing, recording or presenting**; turn the relevant switches off for sensitive work.
+- **The phone channel goes through the ntfy server you configure**: nothing is pushed until `remoteTopic` is set, and the body carries the tool name / request reason / session title (turn on `remotePlain` to drop the title). With the public `ntfy.sh` the topic is the credential and the server can read the content — self-host ntfy for sensitive work.
 - **No credentials, no secrets**: the repository contains no tokens, keys, internal hosts or machine-absolute paths (docs use placeholders such as `D:\path\to\...` and `$DSH_HOME`).
 - **Settings stay local**: `localStorage` does not sync across sessions or accounts, and no preference data is ever uploaded.
 - Open an issue for problems; report security details privately through the repository's Security Advisory instead of a public issue.
@@ -161,13 +180,16 @@ All four are booleans, stored in the browser's `localStorage` under `dsh-desktop
 ## 9. FAQ
 
 **Q: Can I get authorization notifications without "turn finished"?**
-A: Yes — turn off the completion switch; the three switches are independent.
+A: Yes — turn off the completion switch; the four local switches are independent.
+
+**Q: Can a phone / watch buzz as well?**
+A: Yes. Install the ntfy app on the phone, subscribe to a topic, then fill **Server + Topic** into the notification page's *Phone / watch alerts* card — the same alert is pushed to the phone, and a paired watch mirrors it and vibrates. The watch can only show and buzz: **answering an authorization still happens on the PC**, because mirrored notifications cannot carry a decision back (that would need a Wear OS app plus a backend).
 
 **Q: Why not a native OS toast (a PowerShell helper, say)?**
 A: This version uses the browser Notification API only: it also renders as a real Windows toast, it can focus the window and scroll to the card when clicked, and it needs no external process per notification. A host-side helper can neither reliably bring the browser forward nor avoid spawning a process each time.
 
 **Q: Why a bell icon instead of a permanent button or a badge?**
-A: This plugin carries attention state only, with no permanent action of its own. The bell is one cell in the global panel icon row; the page behind it holds the settings (permission, the four switches, the pending count, the test button), so it costs no extra sidebar space and adds no badge noise.
+A: This plugin carries attention state only, with no permanent action of its own. The bell is one cell in the global panel icon row; the page behind it holds the settings (permission, the four local switches, the phone channel, the pending count, the test buttons), so it costs no extra sidebar space and adds no badge noise.
 
 **Q: Does it notify when the tab is closed?**
 A: No. Notifications come from the page; with no page there is also no UI able to answer, so the request fails closed.
@@ -214,9 +236,11 @@ Two registrations, neither needing host involvement:
 | Slot | Content |
 |---|---|
 | `sidebar.panellist` | One cell in the sidebar icon row: `id: desktop-notify`, `order: 30`, localized `label`, and an inline SVG bell that follows `currentColor` and the size the sidebar asks for |
-| `main` (`key: desktop-notify`) | The notification page selected by that icon: permission state, the four switches, the pending count, the test button, and "Back to conversation" (`ctx.layout.selectPanel(null)`) |
+| `main` (`key: desktop-notify`) | The notification page selected by that icon: permission state, the four local switches, the phone channel (server / topic / three event switches / plain-text toggle / test push / last outcome), the pending count, the test button, and "Back to conversation" (`ctx.layout.selectPanel(null)`) |
 
 No `settings.section` contribution any more — the Settings nav carries no section for this plugin.
+
+The remote channel follows the toast's order: `backgroundOnly` first (quiet while you watch), then that event's `remote*` switch, then whether a target is configured; one push per request (the toast may retry when permission changes, the phone must not buzz twice). Remote pushes **do not depend on the browser's notification permission**.
 
 ### 10.5 Build and release
 
@@ -224,7 +248,7 @@ There is no build step (a pure JS classic-script bundle), so **no GitHub Actions
 
 ### 10.6 Local preview and self-checks
 
-- Manual: after a `link:` install, reload the page, use "Send a test notification" and trigger one real authorization request.
+- Manual: after a `link:` install, reload the page, use "Send a test notification", fill a topic and use "Send a test push", then trigger one real authorization request.
 - Theme self-check: render the page with the real DSW theme tokens in light and dark, confirming the surfaces are opaque and legible (this plugin uses no translucent overlay token).
 
 ## 11. Compatibility
@@ -238,10 +262,14 @@ Verified on DeepSeek Harness **0.2.3-alpha.2**. The contracts it relies on:
 | `sidebar.panellist` slot (`id` / `order` / `label`) | The sidebar icon-row cell |
 | `main` slot (`key`) | The page that icon selects |
 | `ctx.layout.selectPanel(null)` | "Back to conversation" |
+| Browser `Notification` / `fetch` / `AbortController` | Local toast and the ntfy push |
+| ntfy publish endpoint `POST <server>/` (JSON: `topic` / `title` / `message` / `priority` / `tags`) | Phone / watch channel |
 | Theme tokens `--dsw-alias-bg-layer-2` / `--dsw-alias-bg-skeleton` and friends | Page styling |
 
 Browser half only (`dsh.client.platform = web`): no host dependency, no external npm dependency.
 
+> **0.2.0 → 0.3.0**: adds the optional phone / watch channel (ntfy); local behavior and the existing keys are unchanged. `localStorage` gains `remoteServer` / `remoteTopic` / `remoteApproval` / `remoteQuestion` / `remoteCompletion` / `remotePlain`, defaulted when absent.
+>
 > **0.1.x → 0.2.0 migration**: the entry moved from Settings → Notifications to the sidebar icon row; the configuration keys (`localStorage: dsh-desktop-notify:settings`) and the notification behavior are unchanged. `inject` gained `uiSession.sessionStatus` (sub-service) and `layout`, and `dsh.client.inject` gained the matching package edges. The 0.1.x build shows a blank settings page and never notifies once DSH splits the status table into a sub-service.
 
 ## 12. Related resources

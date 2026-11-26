@@ -1,7 +1,7 @@
 {
   "name": "dsh-desktop-notify",
-  "version": "0.2.0",
-  "description": "Desktop notifications for the DeepSeek Harness web GUI: a system-level toast (via the browser Notification API) whenever the harness needs a human — tool approval, a question or plan review, or a finished turn. Its switches live in a sidebar panel beside the other global panels, not in Settings.",
+  "version": "0.3.0",
+  "description": "Desktop notifications for the DeepSeek Harness web GUI: a system-level toast (via the browser Notification API) whenever the harness needs a human — tool approval, a question or plan review, or a finished turn — plus an optional ntfy channel that pushes the same alert to a phone, so a paired watch buzzes. Its switches live in a sidebar panel beside the other global panels, not in Settings.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {

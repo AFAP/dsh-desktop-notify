@@ -45,6 +45,7 @@ DeepSeek Harness 在三种时刻**必须等你动手**：工具越权需要授�
 - ✅ **子代理降噪**：完成提醒只针对宿主会话列表里你跟踪的会话，子代理跑完不弹
 - ✅ **去重与自清理**：同一请求只通知一次；你在界面上回答后，对应通知自动关闭
 - ✅ **入口在侧栏**：左上角图标区（「新会话」下方、与「插件」等全局页并列）一个铃铛图标，点开就是通知设置页；不再占用「设置」导航
+- ✅ **手机 / 手表联动（可选）**：填一个 ntfy 服务器 + 主题，同一条提醒会同时推到手机；Galaxy Watch 之类镜像手机通知的设备会跟着震动。不填就只在本机弹
 - ✅ **四项开关 + 本地持久化**：存浏览器 `localStorage`，不上传任何数据
 - ✅ **零依赖**：无宿主服务、无外部 npm 依赖、不读取会话日志、不注册任何 HTTP 路由
 
@@ -76,6 +77,7 @@ dsh plugin --profile web add github:AFAP/dsh-desktop-notify
 1. 点左上角侧栏图标区的铃铛图标（「桌面通知」），打开通知页
 2. 点「开启权限」，在浏览器弹窗里允许通知
 3. 点「发送测试通知」验证通道
+4. （可选）想在手机 / 手表上同步震动：手机装 **ntfy** App 并订阅一个主题，把「服务器 + 主题」填进页面里的「手机 / 手表提醒」，再点「发送测试推送」
 
 升级：
 
@@ -125,7 +127,9 @@ dsh plugin --profile web add link:D:\path\to\dsh-desktop-notify
 
 ## 6. 配置项
 
-全部为布尔开关，存在浏览器 `localStorage` 的 `dsh-desktop-notify:settings` 键下（不同浏览器各自独立，不上传）。
+存在浏览器 `localStorage` 的 `dsh-desktop-notify:settings` 键下（不同浏览器各自独立，不上传）。旧版本只有布尔开关，升级后读到旧的字符串/布尔都会各自校验，坏值一律回落默认。
+
+### 6.1 本机提醒
 
 | 键 | 默认值 | 说明 |
 |---|---|---|
@@ -133,6 +137,19 @@ dsh plugin --profile web add link:D:\path\to\dsh-desktop-notify
 | `question` | `true` | 需要你回答问题 / 确认计划时提醒 |
 | `completion` | `true` | 任务完成（会话转空闲）时提醒；**仅针对宿主会话列表里跟踪的会话** |
 | `backgroundOnly` | `true` | 仅在 DSH 不在前台时提醒；**关闭后你盯着界面时也会弹** |
+
+### 6.2 手机 / 手表通道（可选）
+
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `remoteServer` | `https://ntfy.sh` | ntfy 服务器，可填自建地址；留空时用默认值 |
+| `remoteTopic` | 空 | 订阅用的主题；**留空即关闭这条通道**，主题等于密码，别外传 |
+| `remoteApproval` | `true` | 授权请求推到手机（priority 5，最高，能穿透勿扰） |
+| `remoteQuestion` | `true` | 提问 / 计划评审推到手机（priority 4） |
+| `remoteCompletion` | `true` | 任务完成推到手机（priority 3）——嫌吵就关这个 |
+| `remotePlain` | `false` | 打开后推送正文不带会话标题（脱敏） |
+
+推送走 ntfy 的 JSON 发布接口（`POST <server>/`，`{topic,title,message,priority,tags}`），由页面直接发出：不经过宿主、不需要 Node 进程，也不用额外装包。**浏览器拒绝通知权限时远程通道照常工作**（两者互不影响）；`backgroundOnly` 同时管住两边——你正盯着界面时不打扰，切走（窗口失焦 / 标签页隐藏）才补发。
 
 > 通知权限本身不是本插件的配置项，由浏览器按站点授权管理；被拒绝后需在地址栏的站点设置里改回允许（见第 7 节）。
 
@@ -148,6 +165,8 @@ dsh plugin --profile web add link:D:\path\to\dsh-desktop-notify
 | 提醒太吵 | 按需关掉 `completion`（任务完成）或 `question`，或保持「仅前台之外提醒」 |
 | 点了通知没跳到卡片 | 该卡片属于**另一个会话**：先在会话列表切到对应会话，再点通知 |
 | 子代理跑完也弹「任务已完成」 | 不应发生：完成提醒已按宿主会话列表过滤，如复现请带截图提 Issue |
+| 手机收不到推送 | 先看通知页状态行：`最近一次推送失败：…` 会带上 HTTP 状态。再看手机端：App 里能否看到该主题的消息（能=网络通）、**Instant delivery / 即时投递是否开启**（关着靠 FCM，没有 GMS 的手机收不到）、系统是否限制了它后台 |
+| 手机收到了但手表不震 | 手表是镜像手机通知：Galaxy Wearable → 通知 → 应用通知 里放行 ntfy；**手机正在使用/亮屏时 Wear OS 会故意不震**，锁屏放着再测最准 |
 
 ## 8. 安全与合规（务必阅读）
 
@@ -156,18 +175,22 @@ dsh plugin --profile web add link:D:\path\to\dsh-desktop-notify
 - **通知正文可能出现在锁屏 / 通知中心**：内容包含工具名、请求原因、会话标题。**共享屏幕、录屏或投屏时请注意这一点**；敏感项目里可关闭对应开关。
 - **无凭证、无密钥**：仓库不含任何令牌、密钥、内网地址与本机绝对路径（文档里的路径一律用 `D:\path\to\...`、`$DSH_HOME` 之类的占位符）。
 - **设置只存本机浏览器**：`localStorage` 不随会话或账号同步，插件不上传任何偏好数据。
+- **手机通道会经过你填的 ntfy 服务器**：填了 `remoteTopic` 才会推送，正文含工具名 / 请求原因 / 会话标题（可开「不带会话标题」脱敏）。用公共 `ntfy.sh` 时主题即凭据、服务端可见内容 —— 敏感场景请自建 ntfy 并把服务器改成本机/内网地址。
 - 发现问题请开 Issue；涉及安全细节请使用仓库的 Security Advisory 私下报告，不要在公开 Issue 里贴敏感信息。
 
 ## 9. FAQ
 
 **Q：能不能只提醒授权，不要"任务完成"？**
-A：可以，通知页里关掉「任务完成时」即可；三项开关互相独立。
+A：可以，通知页里关掉「任务完成时」即可；四项本机开关互相独立。
+
+**Q：能不能让手机 / 手表也震？**
+A：能。手机装 ntfy App 订阅一个主题，把「服务器 + 主题」填进通知页的「手机 / 手表提醒」，同一条提醒就会同时推一份到手机；配对的手表镜像手机通知，于是会震动。手表只能看/震，**授权仍然要回 PC 上点**——镜像通知无法回传决策，那是另一套（自己写 Wear OS 应用 + 后端）才能做到的事。
 
 **Q：能不能不用浏览器通知，走系统原生 toast（如 PowerShell）？**
 A：当前版本只走浏览器 Notification API —— 它同样在 Windows 上显示为系统 toast，且点通知能把窗口拉到前台、自动滚到卡片；宿主端方案无法可靠地把浏览器窗口带到前台，且需要每次启动一个外部进程。
 
 **Q：为什么侧栏图标是铃铛，而不是常驻按钮或角标？**
-A：本插件只承载"注意力状态"，没有常驻操作；铃铛是那排全局页图标里的一格，点开才是设置页（权限、四个开关、待处理计数、测试按钮），不额外占用侧栏空间、也不加角标打扰。
+A：本插件只承载"注意力状态"，没有常驻操作；铃铛是那排全局页图标里的一格，点开才是设置页（权限、本机四个开关、手机通道、待处理计数、测试按钮），不额外占用侧栏空间、也不加角标打扰。
 
 **Q：标签页关了还会提醒吗？**
 A：不会。通知由页面发出，页面关掉时也没有 UI 能回答授权，请求会以拒绝方式关闭。
@@ -214,9 +237,11 @@ ctx.uiSession.sessionStatus   // HostObservable: { getSnapshot, subscribe }
 | 插槽 | 内容 |
 |---|---|
 | `sidebar.panellist` | 侧栏图标区的一格：`id: desktop-notify`、`order: 30`、`label` 走语言字典，图标是内联 SVG 铃铛（跟随 `currentColor` 与侧栏给的尺寸） |
-| `main`（`key: desktop-notify`） | 点铃铛后中栏显示的通知页：权限状态、四个开关、待处理计数、测试按钮、「返回会话」（`ctx.layout.selectPanel(null)`） |
+| `main`（`key: desktop-notify`） | 点铃铛后中栏显示的通知页：权限状态、本机四个开关、手机通道（服务器 / 主题 / 三个事件开关 / 脱敏 / 测试推送 / 最近一次结果）、待处理计数、测试按钮、「返回会话」（`ctx.layout.selectPanel(null)`） |
 
 不再贡献 `settings.section`：设置导航里已经没有这一节。
+
+远程通道的判定顺序与 toast 一致：先过 `backgroundOnly`（前台不打扰），再看该事件的 `remote*` 开关，再看目标是否配置；同一请求只推一次（浏览器 toast 可能因权限变化重试，手机不能重复震）。远程推送**不依赖浏览器通知权限**，两者互不影响。
 
 ### 10.5 构建与发布
 
@@ -224,7 +249,8 @@ ctx.uiSession.sessionStatus   // HostObservable: { getSnapshot, subscribe }
 
 ### 10.6 本地预览与自检
 
-- 手工验证：`link:` 安装后刷新页面，用「发送测试通知」+ 触发一次真实授权确认。
+- 手工验证：`link:` 安装后刷新页面，用「发送测试通知」；再把「服务器 + 主题」填好，用「发送测试推送」；最后触发一次真实授权确认。
+- 手机侧验证顺序（也是排错的顺序）：手机浏览器打开 `https://<server>/<topic>` 能显示消息 → App 里能显示 → 通知有声音/震动 → 手表镜像震动。Wear OS 在手机**正在使用**时会故意不震，锁屏再测。
 - 主题样式自检：用真实 DSW 主题令牌渲染浅色 / 深色两态，确认卡片与开关不透明、可读（本插件不使用半透明浮层令牌）。
 
 ## 11. 兼容性
@@ -238,10 +264,14 @@ ctx.uiSession.sessionStatus   // HostObservable: { getSnapshot, subscribe }
 | `sidebar.panellist` 插槽（`id` / `order` / `label`） | 侧栏图标区的一格 |
 | `main` 插槽（`key`） | 该图标选中的通知页 |
 | `ctx.layout.selectPanel(null)` | 页内「返回会话」 |
+| 浏览器 `Notification` / `fetch` / `AbortController` | 本机 toast 与 ntfy 推送 |
+| ntfy 发布接口 `POST <server>/`（JSON：`topic` / `title` / `message` / `priority` / `tags`） | 手机 / 手表通道 |
 | 主题令牌 `--dsw-alias-bg-layer-2` / `--dsw-alias-bg-skeleton` 等 | 通知页样式 |
 
 仅浏览器端（`dsh.client.platform = web`）：无宿主依赖、无外部 npm 依赖。
 
+> **0.2.0 → 0.3.0**：新增可选的手机 / 手表通道（ntfy），本机行为与配置键不变；`localStorage` 里新增 `remoteServer` / `remoteTopic` / `remoteApproval` / `remoteQuestion` / `remoteCompletion` / `remotePlain` 六个键，旧数据读到后按默认补齐。
+>
 > **0.1.x → 0.2.0 迁移**：入口从「设置 → 桌面通知」搬到侧栏图标区，配置键（`localStorage: dsh-desktop-notify:settings`）与通知行为不变；`inject` 增加了 `uiSession.sessionStatus`（子服务）与 `layout`，`dsh.client.inject` 增加了对应的包边。旧版本在 DSH 把状态表拆成子服务后会出现"设置页空白 + 完全不弹通知"。
 
 ## 12. 相关文档
