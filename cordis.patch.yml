@@ -2,9 +2,10 @@
 # profile composition. Applied as a bundle layer (dsh.bundle.patch) after
 # dsh-base and dsh-web-app, so the row lands beside the other dsh.client rows.
 #
-# The plugin is client-only: its browser half is served at
-# /plugins/dsh-desktop-notify/client.js and needs no host service, so the row
-# carries no inject list and no config.
+# The browser half is served at /plugins/dsh-desktop-notify/client.js and does
+# the local toast itself. The host half optionally takes the web profile's
+# webServer service and registers one same-origin relay route for ntfy pushes;
+# the row carries no inject list and no config.
 - insert:
     - id: desktop-notify
       name: dsh-desktop-notify

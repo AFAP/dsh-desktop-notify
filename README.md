@@ -39,7 +39,7 @@ DeepSeek Harness 在三种时刻**必须等你动手**：工具越权需要授�
 ## 2. 功能特性
 
 - ✅ **三类提醒**：工具授权确认（`approval`）、向你提问与计划评审（`question` / `plan-review`）、任务完成（会话由运行转为空闲）
-- ✅ **系统级通知**：由浏览器发出（Windows 显示为系统 toast），无需宿主进程、无需常驻后台程序
+- ✅ **系统级通知**：由浏览器发出（Windows 显示为系统 toast），不常驻后台、不另起进程
 - ✅ **点击直达**：点通知把窗口拉到前台，并自动滚动到那张待处理的授权 / 提问卡片
 - ✅ **失焦补发**：你正盯着界面时不打扰；一旦你切走（窗口失焦），会把刚才压下的那条补发出来
 - ✅ **子代理降噪**：完成提醒只针对宿主会话列表里你跟踪的会话，子代理跑完不弹
@@ -47,7 +47,7 @@ DeepSeek Harness 在三种时刻**必须等你动手**：工具越权需要授�
 - ✅ **入口在侧栏**：左上角图标区（「新会话」下方、与「插件」等全局页并列）一个铃铛图标，点开就是通知设置页；不再占用「设置」导航
 - ✅ **手机 / 手表联动（可选）**：填一个 ntfy 服务器 + 主题，同一条提醒会同时推到手机；Galaxy Watch 之类镜像手机通知的设备会跟着震动。不填就只在本机弹
 - ✅ **四项开关 + 本地持久化**：存浏览器 `localStorage`，不上传任何数据
-- ✅ **零依赖**：无宿主服务、无外部 npm 依赖、不读取会话日志、不注册任何 HTTP 路由
+- ✅ **零外部依赖**：不装额外 npm 包、不读取会话日志；宿主半部只注册一条本机转发路由（见 6.2）
 
 ## 3. 目录结构
 
@@ -60,7 +60,7 @@ dsh-desktop-notify/
 ├── package.json           # 包定义：dsh.bundle.patch + dsh.client（platform: web）
 ├── cordis.patch.yml       # bundle 补丁：把插件行插入 web profile 组合
 └── lib/
-    ├── index.js           # 宿主半部：刻意惰性的空实现（见第 10 节）
+    ├── index.js           # 宿主半部：同源 ntfy 推送转发路由（见 6.2 / 10.1）
     └── client.js          # 浏览器半部：状态观测 + 通知 + 侧栏铃铛与通知页
 ```
 
@@ -72,7 +72,7 @@ dsh-desktop-notify/
 dsh plugin --profile web add github:AFAP/dsh-desktop-notify
 ```
 
-装完**刷新页面即可生效，不需要重启 `dsh web`**。然后：
+装完**刷新页面即可生效**。0.4.0 起宿主半部新增转发路由，若进程里仍是 0.3.0，需要让 profile 重新组合（重启 `dsh web`，或在「插件」里重新启用一次该插件）再测。然后：
 
 1. 点左上角侧栏图标区的铃铛图标（「桌面通知」），打开通知页
 2. 点「开启权限」，在浏览器弹窗里允许通知
@@ -149,7 +149,7 @@ dsh plugin --profile web add link:D:\path\to\dsh-desktop-notify
 | `remoteCompletion` | `true` | 任务完成推到手机（priority 3）——嫌吵就关这个 |
 | `remotePlain` | `false` | 打开后推送正文不带会话标题（脱敏） |
 
-推送走 ntfy 的 JSON 发布接口（`POST <server>/`，`{topic,title,message,priority,tags}`），由页面直接发出：不经过宿主、不需要 Node 进程，也不用额外装包。**浏览器拒绝通知权限时远程通道照常工作**（两者互不影响）；`backgroundOnly` 同时管住两边——你正盯着界面时不打扰，切走（窗口失焦 / 标签页隐藏）才补发。
+推送由页面发到宿主自己的同源接口 `POST /api/desktop-notify/push`，再由宿主以 Node 身份请求 ntfy 的 JSON 发布接口（`POST <server>/`，`{topic,title,message,priority,tags}`）。**页面不能直接发**：自 2026-12-16 起，公共 `ntfy.sh` 拒绝一切来自其他网站页面的发布（HTTP 403，浏览器里常显示成 CORS 的 `Failed to fetch`）；自建 ntfy 也走同一条宿主转发，页面上的服务器 / 主题配置无需变化。该接口默认要求 DSH 登录会话，并复用 DSH 的 Host/Origin 校验。**浏览器拒绝通知权限时远程通道照常工作**（两者互不影响）；`backgroundOnly` 同时管住两边——你正盯着界面时不打扰，切走（窗口失焦 / 标签页隐藏）才补发。
 
 > 通知权限本身不是本插件的配置项，由浏览器按站点授权管理；被拒绝后需在地址栏的站点设置里改回允许（见第 7 节）。
 
@@ -165,17 +165,17 @@ dsh plugin --profile web add link:D:\path\to\dsh-desktop-notify
 | 提醒太吵 | 按需关掉 `completion`（任务完成）或 `question`，或保持「仅前台之外提醒」 |
 | 点了通知没跳到卡片 | 该卡片属于**另一个会话**：先在会话列表切到对应会话，再点通知 |
 | 子代理跑完也弹「任务已完成」 | 不应发生：完成提醒已按宿主会话列表过滤，如复现请带截图提 Issue |
-| 手机收不到推送 | 先看通知页状态行：`最近一次推送失败：…` 会带上 HTTP 状态。再看手机端：App 里能否看到该主题的消息（能=网络通）、**Instant delivery / 即时投递是否开启**（关着靠 FCM，没有 GMS 的手机收不到）、系统是否限制了它后台 |
+| 手机收不到推送 | 先看通知页状态行：`最近一次推送失败：…` 会带上 HTTP 状态或网络错误。若还是 `Failed to fetch`，多半是进程里跑着 0.3.0 或更早版本（页面直发被 ntfy.sh 拒绝）；升级到 0.4.0 并让宿主重新加载后，应看到上游错误（如 `HTTP 403 …`）、超时或成功。再看手机端：App 里能否看到该主题的消息（能=网络通）、**Instant delivery / 即时投递是否开启**（关着靠 FCM，没有 GMS 的手机收不到）、系统是否限制了它后台 |
 | 手机收到了但手表不震 | 手表是镜像手机通知：Galaxy Wearable → 通知 → 应用通知 里放行 ntfy；**手机正在使用/亮屏时 Wear OS 会故意不震**，锁屏放着再测最准 |
 
 ## 8. 安全与合规（务必阅读）
 
-- **不读数据、不写数据、不发请求**：宿主半部（`lib/index.js`）是刻意惰性的空实现 —— 不注册路由、不读会话日志、不发网络请求；浏览器半部只读官方已推送到页面的状态源。
+- **宿主半部只做一件事**：注册 `POST /api/desktop-notify/push` 这一条需要登录会话的同源路由；只有页面在已配置 `remoteTopic` 且触发推送（或点「发送测试推送」）时，才向用户填写的 ntfy 服务器发一次网络请求。不读取、不写入会话数据，不存任何配置（配置仍在浏览器 `localStorage`）。
 - **唯一权限是浏览器通知权限**：可随时在站点设置里撤销，撤销后插件静默失效，不报错、不影响 DSH。
 - **通知正文可能出现在锁屏 / 通知中心**：内容包含工具名、请求原因、会话标题。**共享屏幕、录屏或投屏时请注意这一点**；敏感项目里可关闭对应开关。
 - **无凭证、无密钥**：仓库不含任何令牌、密钥、内网地址与本机绝对路径（文档里的路径一律用 `D:\path\to\...`、`$DSH_HOME` 之类的占位符）。
 - **设置只存本机浏览器**：`localStorage` 不随会话或账号同步，插件不上传任何偏好数据。
-- **手机通道会经过你填的 ntfy 服务器**：填了 `remoteTopic` 才会推送，正文含工具名 / 请求原因 / 会话标题（可开「不带会话标题」脱敏）。用公共 `ntfy.sh` 时主题即凭据、服务端可见内容 —— 敏感场景请自建 ntfy 并把服务器改成本机/内网地址。
+- **手机通道会经过你填的 ntfy 服务器**：填了 `remoteTopic` 才会推送，正文含工具名 / 请求原因 / 会话标题（可开「不带会话标题」脱敏）。用公共 `ntfy.sh` 时主题即凭据、服务端可见内容 —— 敏感场景请自建 ntfy 并把服务器改成本机/内网地址；推送由宿主转发，不暴露 DSH 的登录凭据。
 - 发现问题请开 Issue；涉及安全细节请使用仓库的 Security Advisory 私下报告，不要在公开 Issue 里贴敏感信息。
 
 ## 9. FAQ
@@ -207,9 +207,9 @@ A：不会。插件不注册审批应答者，只观测官方状态源，官方�
 
 | 文件 | 职责 |
 |---|---|
-| `lib/index.js` | 宿主半部：**刻意惰性**（只导出空的 `apply`），让插件行能被 cordis 正常加载；不提供服务、不需要配置 |
+| `lib/index.js` | 宿主半部：可选注入 `webServer`，注册同源的 `POST /api/desktop-notify/push` 路由，把页面提交的服务器 / 主题 / 正文转发给 ntfy；不需要配置 |
 | `lib/client.js` | 浏览器半部：注册语言字典、订阅状态源、弹通知、贡献侧栏铃铛图标与通知页 |
-| `cordis.patch.yml` | bundle 补丁：把 `desktop-notify` 行插入 web profile 组合（无 inject、无 config） |
+| `cordis.patch.yml` | bundle 补丁：把 `desktop-notify` 行插入 web profile 组合（宿主半部按需取用 `webServer`；无 config） |
 
 ### 10.2 为什么不挂 `approval/request` 瀑布
 
@@ -232,7 +232,7 @@ ctx.uiSession.sessionStatus   // HostObservable: { getSnapshot, subscribe }
 
 ### 10.4 界面席位
 
-两处注册，都不需要宿主参与：
+界面两处注册都不需要宿主参与（手机通道另走 6.2 的宿主转发）：
 
 | 插槽 | 内容 |
 |---|---|
@@ -249,7 +249,7 @@ ctx.uiSession.sessionStatus   // HostObservable: { getSnapshot, subscribe }
 
 ### 10.6 本地预览与自检
 
-- 手工验证：`link:` 安装后刷新页面，用「发送测试通知」；再把「服务器 + 主题」填好，用「发送测试推送」；最后触发一次真实授权确认。
+- 手工验证：`link:` 安装后刷新页面，用「发送测试通知」；再把「服务器 + 主题」填好，用「发送测试推送」（开发者工具 Network 里 `/api/desktop-notify/push` 应返回 200 `{"ok":true}`）；最后触发一次真实授权确认。
 - 手机侧验证顺序（也是排错的顺序）：手机浏览器打开 `https://<server>/<topic>` 能显示消息 → App 里能显示 → 通知有声音/震动 → 手表镜像震动。Wear OS 在手机**正在使用**时会故意不震，锁屏再测。
 - 主题样式自检：用真实 DSW 主题令牌渲染浅色 / 深色两态，确认卡片与开关不透明、可读（本插件不使用半透明浮层令牌）。
 
@@ -264,12 +264,16 @@ ctx.uiSession.sessionStatus   // HostObservable: { getSnapshot, subscribe }
 | `sidebar.panellist` 插槽（`id` / `order` / `label`） | 侧栏图标区的一格 |
 | `main` 插槽（`key`） | 该图标选中的通知页 |
 | `ctx.layout.selectPanel(null)` | 页内「返回会话」 |
-| 浏览器 `Notification` / `fetch` / `AbortController` | 本机 toast 与 ntfy 推送 |
+| 浏览器 `Notification` / `fetch` / `AbortController` | 本机 toast 与页面→宿主转发请求 |
+| `ctx.webServer.register({ kind: "exact", path, handler })`（默认 `auth: "required"`） | 宿主侧同源转发路由 |
+| 宿主 `fetch`（Node 18+） | 宿主把消息发到 ntfy 服务器 |
 | ntfy 发布接口 `POST <server>/`（JSON：`topic` / `title` / `message` / `priority` / `tags`） | 手机 / 手表通道 |
 | 主题令牌 `--dsw-alias-bg-layer-2` / `--dsw-alias-bg-skeleton` 等 | 通知页样式 |
 
-仅浏览器端（`dsh.client.platform = web`）：无宿主依赖、无外部 npm 依赖。
+浏览器半部（`dsh.client.platform = web`）只依赖浏览器 API；宿主半部可选使用 web profile 的 `webServer` 服务，无外部 npm 依赖。
 
+> **0.3.0 → 0.4.0**：ntfy.sh 自 2026-12-16 起拒绝网页跨站发布，手机通道改为经宿主同源路由转发；页面配置、开关与 `localStorage` 键都不变。升级后宿主半部需重新加载（重启 `dsh web` 或在插件页重新启用一次）。
+>
 > **0.2.0 → 0.3.0**：新增可选的手机 / 手表通道（ntfy），本机行为与配置键不变；`localStorage` 里新增 `remoteServer` / `remoteTopic` / `remoteApproval` / `remoteQuestion` / `remoteCompletion` / `remotePlain` 六个键，旧数据读到后按默认补齐。
 >
 > **0.1.x → 0.2.0 迁移**：入口从「设置 → 桌面通知」搬到侧栏图标区，配置键（`localStorage: dsh-desktop-notify:settings`）与通知行为不变；`inject` 增加了 `uiSession.sessionStatus`（子服务）与 `layout`，`dsh.client.inject` 增加了对应的包边。旧版本在 DSH 把状态表拆成子服务后会出现"设置页空白 + 完全不弹通知"。

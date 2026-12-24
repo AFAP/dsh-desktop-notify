@@ -39,14 +39,14 @@ The important part: **read-only observation, no takeover**. The official approva
 ## 2. Features
 
 - ✅ **Three triggers**: tool authorization (`approval`), questions and plan reviews (`question` / `plan-review`), and turn completion (a session going idle)
-- ✅ **System-level notifications**: raised by the browser (a system toast on Windows) — no host process, no background daemon
+- ✅ **System-level notifications**: raised by the browser (a system toast on Windows) — no background daemon and no extra process
 - ✅ **Click to jump**: focuses the window and scrolls to the pending approval / question card
 - ✅ **Blur flush**: stays quiet while you are looking at the GUI, then flushes the suppressed notification once you switch away
 - ✅ **Subagent noise control**: completion is announced only for sessions you track in the host list; a subagent going idle never pings you
 - ✅ **Dedupe and self-cleanup**: one notification per request, and it closes itself once you answer in the UI
 - ✅ **Sidebar entry, not a Settings page**: a bell icon in the top-left icon row (under New session, beside Plugins and the other global panels) opens the notification page
 - ✅ **Four switches, persisted locally**: stored in browser `localStorage`, never uploaded
-- ✅ **Zero dependencies**: no host service, no external npm package, no session-log reads, no HTTP route
+- ✅ **Zero external dependencies**: no extra npm package and no session-log reads; the host half only registers one local relay route (see 6.2)
 
 ## 3. Repository layout
 
@@ -59,7 +59,7 @@ dsh-desktop-notify/
 ├── package.json           # dsh.bundle.patch + dsh.client (platform: web)
 ├── cordis.patch.yml       # bundle patch: inserts the plugin row into the web profile
 └── lib/
-    ├── index.js           # host half: deliberately inert (see section 10)
+    ├── index.js           # host half: same-origin relay for ntfy pushes (see 6.2 / 10.1)
     └── client.js          # browser half: state observation + notifications + settings page
 ```
 
@@ -71,7 +71,7 @@ There is no build step: the browser half is a classic script registered through 
 dsh plugin --profile web add github:AFAP/dsh-desktop-notify
 ```
 
-A **page refresh is enough — no `dsh web` restart**. Then:
+A **page refresh is enough**. Since 0.4.0 the host half adds the relay route: if the process still runs 0.3.0, recompose the profile first (restart `dsh web`, or re-enable the plugin once under **Plugins**) before testing. Then:
 
 1. Click the bell icon in the top-left sidebar icon row (**Notifications**) to open the notification page
 2. Press **Grant** and allow notifications in the browser prompt
@@ -148,7 +148,7 @@ Stored in the browser's `localStorage` under `dsh-desktop-notify:settings` (per 
 | `remoteCompletion` | `true` | Push finished turns (priority 3) — turn this off if it is too chatty |
 | `remotePlain` | `false` | Leave the session title out of the pushed body |
 
-Pushes use ntfy's JSON publish endpoint (`POST <server>/` with `{topic,title,message,priority,tags}`) straight from the page: no host process, no Node, no extra package. The remote channel **keeps working when the browser denies notifications** (the two are independent), and `backgroundOnly` governs both — quiet while you watch, flushed when the window loses focus.
+The page posts to the host's own same-origin endpoint `POST /api/desktop-notify/push`, and the host then calls ntfy's JSON publish endpoint (`POST <server>/` with `{topic,title,message,priority,tags}`) from Node. **The page cannot publish directly any more**: since 2026-12-16 public `ntfy.sh` rejects every publish that comes from another website's page (HTTP 403, usually surfaced as a CORS `Failed to fetch`); self-hosted servers use the same host relay, and the server / topic fields on the page do not change. The endpoint requires the DSH login session by default and reuses DSH's Host/Origin checks. The remote channel **keeps working when the browser denies notifications** (the two are independent), and `backgroundOnly` governs both — quiet while you watch, flushed when the window loses focus.
 
 > Notification permission is not a plugin setting: the browser owns it per site. After a block, re-allow it in the site settings from the address bar (see section 7).
 
@@ -164,15 +164,15 @@ Pushes use ntfy's JSON publish endpoint (`POST <server>/` with `{topic,title,mes
 | Too noisy | Turn off `completion` and/or `question`, or keep foreground-only notifications on |
 | Clicking the toast does not jump to a card | That card belongs to **another session**: switch to it in the session list, then click the notification |
 | A subagent finishing shows "Turn finished" | Should not happen: completion is filtered by host-list membership — please open an issue with a screenshot if it reproduces |
-| The phone gets no push | Read the page's status line first — a failure records the HTTP status. Then on the phone: does the app list the topic's messages (network OK)? Is **Instant delivery** on (without it the app relies on FCM, which phones without Google services never receive)? Is the app exempt from background limits? |
+| The phone gets no push | Read the page's status line first — a failure records the HTTP status or network error. A remaining `Failed to fetch` usually means the process still runs 0.3.0 or older, where the page published directly and ntfy.sh rejected it; after upgrading to 0.4.0 and reloading the host, expect an upstream error (such as `HTTP 403 …`), a timeout, or success. Then on the phone: does the app list the topic's messages (network OK)? Is **Instant delivery** on (without it the app relies on FCM, which phones without Google services never receive)? Is the app exempt from background limits? |
 | The phone buzzes, the watch does not | The watch mirrors phone notifications: allow ntfy under Galaxy Wearable → Notifications → App notifications. Also, **Wear OS suppresses watch alerts while the phone is in use / the screen is on** — lock the phone and retest |
 
 ## 8. Security and compliance (read this)
 
-- **No reads, no writes, no requests of its own**: the host half (`lib/index.js`) is a deliberately inert no-op — no route, no session-log access, no network call; the browser half only reads the state the harness already pushed to the page.
+- **The host half does exactly one thing**: it registers the single login-gated same-origin route `POST /api/desktop-notify/push`; only when `remoteTopic` is configured and the page triggers a push (or the user presses Send a test push) does it make one network request to the ntfy server the user configured. It reads and writes no session data and stores no configuration (settings stay in browser `localStorage`).
 - **The only permission is browser notifications**: revocable at any time in the site settings; once revoked the plugin silently stops, without errors and without affecting DSH.
 - **Notification bodies can appear on the lock screen / in the notification center**: they carry the tool name, the request reason and the session title. **Keep this in mind while screen sharing, recording or presenting**; turn the relevant switches off for sensitive work.
-- **The phone channel goes through the ntfy server you configure**: nothing is pushed until `remoteTopic` is set, and the body carries the tool name / request reason / session title (turn on `remotePlain` to drop the title). With the public `ntfy.sh` the topic is the credential and the server can read the content — self-host ntfy for sensitive work.
+- **The phone channel goes through the ntfy server you configure**: nothing is pushed until `remoteTopic` is set, and the body carries the tool name / request reason / session title (turn on `remotePlain` to drop the title). With the public `ntfy.sh` the topic is the credential and the server can read the content — self-host ntfy for sensitive work. The host relays the push and never exposes DSH login credentials.
 - **No credentials, no secrets**: the repository contains no tokens, keys, internal hosts or machine-absolute paths (docs use placeholders such as `D:\path\to\...` and `$DSH_HOME`).
 - **Settings stay local**: `localStorage` does not sync across sessions or accounts, and no preference data is ever uploaded.
 - Open an issue for problems; report security details privately through the repository's Security Advisory instead of a public issue.
@@ -206,9 +206,9 @@ A: No. It registers no approval answerer and only observes the official state so
 
 | File | Responsibility |
 |---|---|
-| `lib/index.js` | Host half: **deliberately inert** (an empty `apply`), so the plugin row loads cleanly; it provides no service and needs no config |
+| `lib/index.js` | Host half: optionally injects `webServer`, registers the same-origin route `POST /api/desktop-notify/push`, and forwards the page's server / topic / body to ntfy; needs no config |
 | `lib/client.js` | Browser half: registers locale dictionaries, subscribes to the state source, raises notifications, contributes the sidebar bell and its page |
-| `cordis.patch.yml` | Bundle patch: inserts the `desktop-notify` row into the web profile composition (no inject, no config) |
+| `cordis.patch.yml` | Bundle patch: inserts the `desktop-notify` row into the web profile composition (the host half takes `webServer` when present; no config) |
 
 ### 10.2 Why not hook the `approval/request` waterfall
 
@@ -231,7 +231,7 @@ ctx.uiSession.sessionStatus   // HostObservable: { getSnapshot, subscribe }
 
 ### 10.4 UI seat
 
-Two registrations, neither needing host involvement:
+The two UI registrations need no host involvement (the phone channel uses the host relay described in 6.2):
 
 | Slot | Content |
 |---|---|
@@ -248,7 +248,7 @@ There is no build step (a pure JS classic-script bundle), so **no GitHub Actions
 
 ### 10.6 Local preview and self-checks
 
-- Manual: after a `link:` install, reload the page, use "Send a test notification", fill a topic and use "Send a test push", then trigger one real authorization request.
+- Manual: after a `link:` install, reload the page, use "Send a test notification", fill a topic and use "Send a test push" (`/api/desktop-notify/push` should answer 200 `{"ok":true}` in DevTools Network), then trigger one real authorization request.
 - Theme self-check: render the page with the real DSW theme tokens in light and dark, confirming the surfaces are opaque and legible (this plugin uses no translucent overlay token).
 
 ## 11. Compatibility
@@ -262,12 +262,16 @@ Verified on DeepSeek Harness **0.2.3-alpha.2**. The contracts it relies on:
 | `sidebar.panellist` slot (`id` / `order` / `label`) | The sidebar icon-row cell |
 | `main` slot (`key`) | The page that icon selects |
 | `ctx.layout.selectPanel(null)` | "Back to conversation" |
-| Browser `Notification` / `fetch` / `AbortController` | Local toast and the ntfy push |
+| Browser `Notification` / `fetch` / `AbortController` | Local toast and the page-to-host relay request |
+| `ctx.webServer.register({ kind: "exact", path, handler })` (default `auth: "required"`) | Host-side same-origin relay route |
+| Host `fetch` (Node 18+) | The host publishing to the ntfy server |
 | ntfy publish endpoint `POST <server>/` (JSON: `topic` / `title` / `message` / `priority` / `tags`) | Phone / watch channel |
 | Theme tokens `--dsw-alias-bg-layer-2` / `--dsw-alias-bg-skeleton` and friends | Page styling |
 
-Browser half only (`dsh.client.platform = web`): no host dependency, no external npm dependency.
+Browser half (`dsh.client.platform = web`) depends on browser APIs only; the host half optionally uses the web profile's `webServer` service and has no external npm dependency.
 
+> **0.3.0 → 0.4.0**: ntfy.sh has rejected cross-site web publishes since 2026-12-16; the phone channel now goes through a same-origin host relay. Page settings, switches and `localStorage` keys are unchanged. After upgrading, the host half must be reloaded (restart `dsh web` or re-enable the plugin once on the Plugins page).
+>
 > **0.2.0 → 0.3.0**: adds the optional phone / watch channel (ntfy); local behavior and the existing keys are unchanged. `localStorage` gains `remoteServer` / `remoteTopic` / `remoteApproval` / `remoteQuestion` / `remoteCompletion` / `remotePlain`, defaulted when absent.
 >
 > **0.1.x → 0.2.0 migration**: the entry moved from Settings → Notifications to the sidebar icon row; the configuration keys (`localStorage: dsh-desktop-notify:settings`) and the notification behavior are unchanged. `inject` gained `uiSession.sessionStatus` (sub-service) and `layout`, and `dsh.client.inject` gained the matching package edges. The 0.1.x build shows a blank settings page and never notifies once DSH splits the status table into a sub-service.
